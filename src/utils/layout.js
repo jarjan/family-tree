@@ -7,22 +7,61 @@ export const NODE_GAP = 200; // minimum centre-to-centre distance (cards are 160
 /**
  * Pushes nodes on one row apart so no two are closer than NODE_GAP,
  * keeping their left-to-right order and leaving the anchor node in place.
+ * Any `[aId, bId]` pairs in `couples` stay adjacent as an indivisible unit
+ * so no unrelated node can ever be sorted between two spouses.
  */
-function resolveRow(items, anchorId) {
+function resolveRow(items, anchorId, couples = []) {
   if (items.length < 2) return;
-  items.sort((a, b) => a.x - b.x);
-  let anchor = items.findIndex((it) => it.id === anchorId);
+  const byId = new Map(items.map((it) => [it.id, it]));
+  const groupedIds = new Set();
+  const groups = [];
+
+  for (const [aId, bId] of couples) {
+    if (groupedIds.has(aId) || groupedIds.has(bId)) continue;
+    const a = byId.get(aId);
+    const b = byId.get(bId);
+    if (!a || !b) continue;
+    const members = a.x <= b.x ? [a, b] : [b, a];
+    const span = Math.max(NODE_GAP, members[1].x - members[0].x);
+    const center = (members[0].x + members[1].x) / 2;
+    groups.push({ members, center, span, leftOffset: -span / 2, rightOffset: span / 2 });
+    groupedIds.add(aId);
+    groupedIds.add(bId);
+  }
+
+  for (const it of items) {
+    if (!groupedIds.has(it.id)) {
+      groups.push({ members: [it], center: it.x, span: 0, leftOffset: 0, rightOffset: 0 });
+    }
+  }
+
+  groups.sort((a, b) => a.center - b.center);
+  let anchor = groups.findIndex((g) => g.members.some((m) => m.id === anchorId));
   if (anchor === -1) {
     anchor = 0;
-    items.forEach((it, i) => {
-      if (Math.abs(it.x) < Math.abs(items[anchor].x)) anchor = i;
+    groups.forEach((g, i) => {
+      if (Math.abs(g.center) < Math.abs(groups[anchor].center)) anchor = i;
     });
   }
-  for (let i = anchor + 1; i < items.length; i++) {
-    items[i].x = Math.max(items[i].x, items[i - 1].x + NODE_GAP);
+
+  for (let i = anchor + 1; i < groups.length; i++) {
+    const prevRight = groups[i - 1].center + groups[i - 1].rightOffset;
+    const minCenter = prevRight + NODE_GAP - groups[i].leftOffset;
+    groups[i].center = Math.max(groups[i].center, minCenter);
   }
   for (let i = anchor - 1; i >= 0; i--) {
-    items[i].x = Math.min(items[i].x, items[i + 1].x - NODE_GAP);
+    const nextLeft = groups[i + 1].center + groups[i + 1].leftOffset;
+    const maxCenter = nextLeft - NODE_GAP - groups[i].rightOffset;
+    groups[i].center = Math.min(groups[i].center, maxCenter);
+  }
+
+  for (const g of groups) {
+    if (g.members.length === 1) {
+      g.members[0].x = g.center;
+    } else {
+      g.members[0].x = g.center + g.leftOffset;
+      g.members[1].x = g.center + g.rightOffset;
+    }
   }
 }
 
@@ -103,10 +142,12 @@ export function computeLayout(data, relatives) {
   }
 
   // --- Row -1: uncles/aunts · father · mother · spouse's parents · uncles/aunts
+  const parentCouples = [];
   if (father && mother) {
     place(father, -SLOT / 2, parentsY);
     place(mother, SLOT / 2, parentsY);
     link(father.id, mother.id, { isSpouse: true });
+    parentCouples.push([father.id, mother.id]);
   } else if (parents[0]) {
     place(parents[0], 0, parentsY);
   }
@@ -132,6 +173,7 @@ export function computeLayout(data, relatives) {
       place(a, sx - SLOT / 2, parentsY);
       place(b, sx + SLOT / 2, parentsY);
       link(a.id, b.id, { isSpouse: true });
+      parentCouples.push([a.id, b.id]);
     } else if (a) {
       place(a, sx, parentsY);
     }
@@ -141,9 +183,10 @@ export function computeLayout(data, relatives) {
     }
   }
 
-  resolveRow(rows.get(parentsY) || [], father?.id ?? parents[0]?.id);
+  resolveRow(rows.get(parentsY) || [], father?.id ?? parents[0]?.id, parentCouples);
 
   // --- Row -2: grandparents, one pair above each parent (shifted outward)
+  const gpCouples = [];
   parents.forEach((p, idx) => {
     const gps = relatives.grandparents.filter((gp) => gp.parentIdx === idx);
     const center = xOf(p.id) + (parents.length === 2 ? (idx === 0 ? -SLOT / 2 : SLOT / 2) : 0);
@@ -151,6 +194,7 @@ export function computeLayout(data, relatives) {
       place(gps[0], center - SLOT / 2, gpY);
       place(gps[1], center + SLOT / 2, gpY);
       link(gps[0].id, gps[1].id, { isSpouse: true });
+      gpCouples.push([gps[0].id, gps[1].id]);
     } else if (gps[0]) {
       place(gps[0], center, gpY);
     }
@@ -160,7 +204,7 @@ export function computeLayout(data, relatives) {
       for (const ua of unclesAunts) linkIfParent(gp, ua);
     }
   });
-  resolveRow(rows.get(gpY) || [], father?.fatherId);
+  resolveRow(rows.get(gpY) || [], father?.fatherId, gpCouples);
 
   // --- Rows -3 and up: paternal line above the paternal grandfather
   if (father?.fatherId && placed.has(father.fatherId)) {

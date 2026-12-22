@@ -1,10 +1,10 @@
-.detail-panel {
+.detail-panel.glass {
   position: absolute;
   inset: 0 0 0 auto;
   width: 340px;
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   border-left: 1px solid var(--card-border);
   padding: 2rem max(1.5rem, env(safe-area-inset-right, 0px)) 2rem 1.5rem;
   box-shadow: -10px 0 40px rgba(0, 0, 0, 0.04);
@@ -66,6 +66,20 @@
   font-weight: 700;
   letter-spacing: 0.01em;
   color: var(--text-primary);
+}
+
+.panel-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 0.25rem;
+}
+
+.btn.panel-action-btn {
+  font-size: 0.72rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
 }
 
 .panel-avatar {
@@ -134,6 +148,66 @@
   line-height: 1.4;
 }
 
+.info-group .notes-text {
+  color: var(--text-primary);
+  font-size: 0.88rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.lineage-trail {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.15rem;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.lineage-trail li {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.trail-via {
+  color: var(--text-muted);
+  margin-right: 0.15rem;
+  font-size: 0.75rem;
+}
+
+.trail-role {
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  margin-left: 0.25rem;
+}
+
+.trail-gen {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #1a1a1a;
+  color: #ffffff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  margin-left: 0.2rem;
+  vertical-align: middle;
+}
+
+.clickable-relative.zheti-ata-link {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.clickable-relative.current-step {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
 .clickable-relative {
   background: none;
   border: none;
@@ -179,28 +253,42 @@
 @media (max-width: 767px) {
   .panel-handle {
     display: block;
-    width: 40px;
+    width: 44px;
     height: 5px;
-    background: rgba(0, 0, 0, 0.12);
+    background: rgba(0, 0, 0, 0.2);
     border-radius: 3px;
-    margin: -0.5rem auto 1rem auto;
+    margin: -0.25rem auto 0.75rem auto;
+    padding: 0;
+    cursor: grab;
+    touch-action: none;
+    position: relative;
+  }
+
+  .panel-handle::after {
+    content: "";
+    position: absolute;
+    inset: -14px -28px;
   }
 
   .detail-panel {
     inset: auto 0 0;
     width: 100%;
-    height: 60dvh;
+    height: 48dvh;
     border-left: none;
     border-top: 1px solid var(--card-border);
-    padding: 1.25rem max(1rem, env(safe-area-inset-right, 0px))
-      max(2rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
-    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.05);
+    padding: 1rem max(1rem, env(safe-area-inset-right, 0px))
+      max(1.5rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.08);
     border-radius: 24px 24px 0 0;
     
     /* Slide vertically on mobile */
     @media (prefers-reduced-motion: no-preference) {
       translate: 0 100%;
     }
+  }
+
+  .clickable-relative {
+    padding-block: 0.2rem;
   }
 
   .btn.close-btn {

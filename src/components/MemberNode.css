@@ -79,11 +79,40 @@
   border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
+.member-node.selected .last-name {
+  color: #e5e7eb;
+  opacity: 1;
+  font-weight: 400;
+}
+
+.member-node.zheti-ata {
+  border-color: rgba(0, 0, 0, 0.32);
+}
+
+.zheti-ata-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #1a1a1a;
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+
 .name-container {
   display: flex;
   flex-direction: column;
   line-height: 1.2;
   letter-spacing: 0.01em;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .first-name {
@@ -93,6 +122,6 @@
 
 .last-name {
   font-size: 0.72rem;
-  font-weight: 300;
-  opacity: 0.65;
+  font-weight: 400;
+  opacity: 0.72;
 }

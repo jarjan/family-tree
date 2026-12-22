@@ -3,6 +3,7 @@ import { TreeCanvas } from "./TreeCanvas.jsx";
 import { DetailPanel } from "./DetailPanel.jsx";
 import { SearchBox } from "./SearchBox.jsx";
 import { OnboardingModal } from "./OnboardingModal.jsx";
+import { TreeOutlineModal } from "./TreeOutlineModal.jsx";
 import { DEFAULT_LANGUAGE, LanguageContext, dictionaries, isSupportedLanguage, translate } from "../utils/i18n.js";
 import { readStorage, writeStorage } from "../utils/storage.js";
 import { getRelatives } from "../utils/relations.js";
@@ -33,6 +34,8 @@ export function TreeApp() {
   const [isPanelOpen, setIsPanelOpen] = useState(true);
   const selectedRef = useRef(selectedNodeId);
   selectedRef.current = selectedNodeId;
+  const outlineRef = useRef(null);
+  const homeNode = byId.get(DEFAULT_FOCUS);
 
   // View transitions waiting for the new selection to reach the DOM.
   const pendingCommits = useRef([]);
@@ -78,6 +81,18 @@ export function TreeApp() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, [selectWithTransition]);
 
+  // Escape closes the detail panel when no modal dialog is open
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== "Escape") return;
+      if (document.querySelector("dialog[open]")) return;
+      if (e.target?.tagName === "INPUT") return;
+      setIsPanelOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   useEffect(() => {
     document.documentElement.lang = lang;
     document.title = translate(lang, "appTitle");
@@ -113,6 +128,33 @@ export function TreeApp() {
           <h1>{translate(lang, "appTitle")}</h1>
           <div className="header-actions">
             <SearchBox data={familyData} onSelect={handleSelect} />
+            <button
+              type="button"
+              className="btn outline-btn"
+              onClick={() => outlineRef.current?.showModal()}
+              aria-label={translate(lang, "outlineOpen")}
+              title={translate(lang, "outlineOpen")}
+            >
+              <svg
+                aria-hidden="true"
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <line x1="8" y1="6" x2="21" y2="6" />
+                <line x1="8" y1="12" x2="21" y2="12" />
+                <line x1="8" y1="18" x2="21" y2="18" />
+                <line x1="3" y1="6" x2="3.01" y2="6" />
+                <line x1="3" y1="12" x2="3.01" y2="12" />
+                <line x1="3" y1="18" x2="3.01" y2="18" />
+              </svg>
+              <span className="outline-btn-label">{translate(lang, "outlineOpen")}</span>
+            </button>
             <div className="lang-switcher">
               {LANGUAGES.map((code) => (
                 <button
@@ -137,14 +179,23 @@ export function TreeApp() {
             isPanelOpen={isPanelOpen}
           />
           <DetailPanel
+            data={familyData}
             node={selectedNode}
             relatives={relatives}
             onSelect={handleSelect}
             isOpen={isPanelOpen}
             onClose={() => setIsPanelOpen(false)}
+            homeId={DEFAULT_FOCUS}
+            homeName={homeNode?.name || ""}
           />
         </main>
         <OnboardingModal />
+        <TreeOutlineModal
+          dialogRef={outlineRef}
+          data={familyData}
+          selectedId={selectedNodeId}
+          onSelect={handleSelect}
+        />
       </div>
     </LanguageContext.Provider>
   );

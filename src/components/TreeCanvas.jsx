@@ -1,15 +1,19 @@
-import { useMemo, useRef } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { MemberNode } from "./MemberNode.jsx";
 import { useT } from "../utils/i18n.js";
-import { computeLayout } from "../utils/layout.js";
+import { computeLayout, Y_SPACING } from "../utils/layout.js";
 import { cx } from "../utils/person.js";
 import "./TreeCanvas.css";
 
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 3;
-const BUTTON_ZOOM_FACTOR = 1.2;
+const BUTTON_ZOOM_FACTOR = 1.25;
 const WHEEL_ZOOM_INTENSITY = 0.002;
 const DRAG_THRESHOLD = 5; // px of movement before a press counts as a drag, not a click
+const CARD_HALF_W = 80;
+const CARD_HALF_H = 30;
+const PANEL_DESKTOP_WIDTH = 340;
+const MOBILE_BREAKPOINT = 768;
 
 const clampScale = (s) => Math.min(Math.max(MIN_SCALE, s), MAX_SCALE);
 const distance = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
@@ -21,10 +25,18 @@ const linkPath = ({ source: s, target: t }) => {
   return `M ${s.x},${s.y} C ${s.x},${midY} ${t.x},${midY} ${t.x},${t.y}`;
 };
 
+function isTypingTarget(target) {
+  if (!target) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
 export function TreeCanvas({ data, relatives, onSelect, selectedId, isPanelOpen }) {
   const t = useT();
   const containerRef = useRef(null);
   const layerRef = useRef(null);
+  const panelOpenRef = useRef(isPanelOpen);
+  panelOpenRef.current = isPanelOpen;
 
   // Pan/zoom is kept out of Preact state and written straight to the layer's CSS
   // variables, so gestures never re-render the tree.
@@ -34,37 +46,136 @@ export function TreeCanvas({ data, relatives, onSelect, selectedId, isPanelOpen 
   const suppressClick = useRef(false);
 
   const { nodes, links } = useMemo(() => computeLayout(data, relatives), [data, relatives]);
+  const zhetiAtaRank = useMemo(
+    () => new Map((relatives.zhetiAta || []).map((p, i) => [p.id, i + 1])),
+    [relatives.zhetiAta],
+  );
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
 
   // --- View transform
 
-  const setView = (next) => {
+  const setView = useCallback((next) => {
     view.current = next;
+    if (!layerRef.current) return;
     const { style } = layerRef.current;
     style.setProperty("--tx", `${next.x}px`);
     style.setProperty("--ty", `${next.y}px`);
     style.setProperty("--scale", next.scale);
-  };
+  }, []);
 
   // Client coordinates of the canvas origin (where x = y = 0 places the focal node).
-  const getOrigin = () => {
+  const getOrigin = useCallback(() => {
     const rect = containerRef.current.getBoundingClientRect();
     const layer = layerRef.current;
     return { x: rect.left + layer.offsetLeft, y: rect.top + layer.offsetTop };
-  };
+  }, []);
+
+  // Visible rectangle of the canvas excluding the open DetailPanel.
+  const getVisibleCenter = useCallback(() => {
+    const rect = containerRef.current.getBoundingClientRect();
+    const isDesktop = window.innerWidth >= MOBILE_BREAKPOINT;
+    const rightInset = isDesktop && panelOpenRef.current ? PANEL_DESKTOP_WIDTH : 0;
+    const bottomInset = !isDesktop && panelOpenRef.current ? window.innerHeight * 0.48 + 58 : 0;
+    const width = Math.max(120, rect.width - rightInset);
+    const height = Math.max(120, rect.height - bottomInset);
+    return {
+      cx: rect.left + width / 2,
+      cy: rect.top + height / 2,
+      width,
+      height,
+      rect,
+    };
+  }, []);
 
   // View that scales to `scale` while keeping the given client point fixed.
-  const zoomAround = (clientX, clientY, scale, base = view.current) => {
-    const origin = getOrigin();
-    const next = clampScale(scale);
-    const worldX = (clientX - origin.x - base.x) / base.scale;
-    const worldY = (clientY - origin.y - base.y) / base.scale;
-    return { x: clientX - origin.x - worldX * next, y: clientY - origin.y - worldY * next, scale: next };
-  };
+  const zoomAround = useCallback(
+    (clientX, clientY, scale, base = view.current) => {
+      const origin = getOrigin();
+      const next = clampScale(scale);
+      const worldX = (clientX - origin.x - base.x) / base.scale;
+      const worldY = (clientY - origin.y - base.y) / base.scale;
+      return { x: clientX - origin.x - worldX * next, y: clientY - origin.y - worldY * next, scale: next };
+    },
+    [getOrigin],
+  );
 
-  const zoomBy = (factor) => {
-    const origin = getOrigin();
-    setView(zoomAround(origin.x, origin.y, view.current.scale * factor));
-  };
+  const zoomBy = useCallback(
+    (factor) => {
+      const { cx, cy } = getVisibleCenter();
+      setView(zoomAround(cx, cy, view.current.scale * factor));
+    },
+    [getVisibleCenter, setView, zoomAround],
+  );
+
+  // Fits a subset of nodes comfortably inside the visible canvas area.
+  const fitNodes = useCallback(
+    (subset, { minScale = MIN_SCALE, maxScale = 1, padding = 36, keepFocalCentered = false } = {}) => {
+      if (!containerRef.current || !layerRef.current || !subset.length) {
+        setView({ x: 0, y: 0, scale: 1 });
+        return;
+      }
+      const { width, height } = getVisibleCenter();
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const n of subset) {
+        minX = Math.min(minX, n.x - CARD_HALF_W);
+        maxX = Math.max(maxX, n.x + CARD_HALF_W);
+        minY = Math.min(minY, n.y - CARD_HALF_H);
+        maxY = Math.max(maxY, n.y + CARD_HALF_H);
+      }
+
+      const spanW = Math.max(1, maxX - minX);
+      const spanH = Math.max(1, maxY - minY);
+      const scaleW = keepFocalCentered ? maxScale : (width - padding * 2) / spanW;
+      const scaleH = (height - padding * 2) / spanH;
+      const scale = Math.min(maxScale, Math.max(minScale, Math.min(scaleW, scaleH)));
+
+      const midX = keepFocalCentered ? 0 : (minX + maxX) / 2;
+      const midY = (minY + maxY) / 2;
+      setView({ x: -midX * scale, y: -midY * scale, scale });
+    },
+    [getVisibleCenter, setView],
+  );
+
+  // Centers on the focal person while scaling down slightly if ±2 generations
+  // would clip behind the header or bottom edge.
+  const resetToFocal = useCallback(() => {
+    const core = nodesRef.current.filter((n) => Math.abs(n.y) <= Y_SPACING * 2);
+    fitNodes(core, { minScale: 0.55, maxScale: 1, padding: 32, keepFocalCentered: true });
+  }, [fitNodes]);
+
+  const fitAll = useCallback(() => {
+    fitNodes(nodesRef.current, { minScale: MIN_SCALE, maxScale: 1, padding: 32 });
+  }, [fitNodes]);
+
+  // Recenter smoothly whenever the selected person changes so the newly focused
+  // node can never appear off-screen after panning elsewhere.
+  useLayoutEffect(() => {
+    resetToFocal();
+  }, [selectedId, resetToFocal]);
+
+  // Keyboard shortcuts for zoom and recentering
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+      if (document.querySelector("dialog[open]")) return;
+      if (e.key === "+" || e.key === "=") {
+        e.preventDefault();
+        zoomBy(BUTTON_ZOOM_FACTOR);
+      } else if (e.key === "-" || e.key === "_") {
+        e.preventDefault();
+        zoomBy(1 / BUTTON_ZOOM_FACTOR);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        resetToFocal();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [zoomBy, resetToFocal]);
 
   // --- Gestures (mouse, touch and pen through one set of Pointer Events)
 
@@ -136,6 +247,11 @@ export function TreeCanvas({ data, relatives, onSelect, selectedId, isPanelOpen 
     }
   };
 
+  const onDoubleClick = (e) => {
+    if (e.target.closest("[data-id]") || e.target.closest(".canvas-controls")) return;
+    resetToFocal();
+  };
+
   const onWheel = (e) => {
     e.preventDefault();
     const deltaY = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY;
@@ -159,6 +275,7 @@ export function TreeCanvas({ data, relatives, onSelect, selectedId, isPanelOpen 
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
       onClickCapture={onClickCapture}
+      onDoubleClick={onDoubleClick}
       onWheel={onWheel}
     >
       <div ref={layerRef} className="canvas-layer">
@@ -185,21 +302,67 @@ export function TreeCanvas({ data, relatives, onSelect, selectedId, isPanelOpen 
               // The name lets a selection change morph each card to its new position
               style={{ left: `${x}px`, top: `${y}px`, viewTransitionName: `node-${person.id}` }}
             >
-              <MemberNode data={person} isSelected={person.id === selectedId} />
+              <MemberNode
+                data={person}
+                isSelected={person.id === selectedId}
+                zhetiAtaGen={zhetiAtaRank.get(person.id)}
+              />
             </div>
           ))}
         </div>
       </div>
 
       <div className="canvas-controls glass">
-        <button className="control-btn" onClick={() => zoomBy(BUTTON_ZOOM_FACTOR)} title={t("zoomIn")} aria-label={t("zoomIn")}>
+        <button
+          type="button"
+          className="control-btn"
+          onClick={() => zoomBy(BUTTON_ZOOM_FACTOR)}
+          title={t("zoomIn")}
+          aria-label={t("zoomIn")}
+        >
           +
         </button>
-        <button className="control-btn" onClick={() => zoomBy(1 / BUTTON_ZOOM_FACTOR)} title={t("zoomOut")} aria-label={t("zoomOut")}>
+        <button
+          type="button"
+          className="control-btn"
+          onClick={() => zoomBy(1 / BUTTON_ZOOM_FACTOR)}
+          title={t("zoomOut")}
+          aria-label={t("zoomOut")}
+        >
           −
         </button>
-        <button className="control-btn reset-btn" onClick={() => setView({ x: 0, y: 0, scale: 1 })} title={t("resetZoom")} aria-label={t("resetZoom")}>
+        <button
+          type="button"
+          className="control-btn reset-btn"
+          onClick={resetToFocal}
+          title={t("resetZoom")}
+          aria-label={t("resetZoom")}
+        >
           ⌖
+        </button>
+        <button
+          type="button"
+          className="control-btn fit-btn"
+          onClick={fitAll}
+          title={t("fitView")}
+          aria-label={t("fitView")}
+        >
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <polyline points="15 3 21 3 21 9" />
+            <polyline points="9 21 3 21 3 15" />
+            <polyline points="21 15 21 21 15 21" />
+            <polyline points="3 9 3 3 9 3" />
+          </svg>
         </button>
       </div>
     </div>

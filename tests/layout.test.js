@@ -66,3 +66,21 @@ test('layout - with several wives, each child links only to its own mother', () 
   assert.ok(!linked('w1', 'c2'), 'wife 1 must not be linked to wife 2\'s child');
   assert.ok(!linked('w2', 'c1'), 'wife 2 must not be linked to wife 1\'s child');
 });
+
+test('layout - no same-row link passes through an unrelated card', () => {
+  for (const person of familyData) {
+    const { nodes, links } = computeLayout(familyData, getRelatives(familyData, person));
+    const crossings = [];
+    for (const l of links) {
+      if (l.source.y !== l.target.y) continue;
+      const minX = Math.min(l.source.x, l.target.x);
+      const maxX = Math.max(l.source.x, l.target.x);
+      for (const n of nodes) {
+        if (n.y === l.source.y && n.x > minX && n.x < maxX) {
+          crossings.push(`${n.data.id} sits between (${minX}..${maxX}) at y=${n.y}`);
+        }
+      }
+    }
+    assert.deepEqual(crossings, [], `same-row crossings when focused on ${person.id}`);
+  }
+});

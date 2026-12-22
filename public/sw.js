@@ -1,5 +1,5 @@
 // Bump the version whenever the caching strategy or precache list changes.
-const CACHE_NAME = 'family-tree-v2';
+const CACHE_NAME = 'family-tree-v3';
 const BASE = '/family-tree/';
 
 // Initial assets to cache on install (the core shell)
@@ -39,7 +39,12 @@ self.addEventListener('activate', (event) => {
 function putInCache(request, response) {
   if (response.ok) {
     const copy = response.clone();
-    caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.put(request, copy))
+      .catch(() => {
+        // Storage quota full or unavailable (e.g. private browsing); ignore.
+      });
   }
   return response;
 }

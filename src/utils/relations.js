@@ -123,11 +123,15 @@ export function getRelatives(data, node) {
     grandparents: [],
     siblings: [],
     cousins: [],
+    paternalCousins: [],
+    maternalCousins: [],
     cousinGroups: [],
     children: [],
     grandchildren: [],
     grandchildGroups: [],
     paternalAncestors: [],
+    paternalLine: [],
+    zhetiAta: [],
     paternalUnclesAunts: [],
     maternalUnclesAunts: [],
     spouseInfo: [],
@@ -150,16 +154,21 @@ export function getRelatives(data, node) {
     if (gp.mother) relatives.grandparents.push({ ...gp.mother, parentIdx });
   });
 
-  // Paternal line beyond the paternal grandfather (guarded against cycles)
-  const paternalGF = father?.fatherId ? byId.get(father.fatherId) : null;
-  if (paternalGF) {
-    const seen = new Set([node.id, father.id, paternalGF.id]);
-    let current = paternalGF.fatherId ? byId.get(paternalGF.fatherId) : null;
+  // Full paternal line starting from the father (guarded against cycles)
+  if (father) {
+    const seen = new Set([node.id]);
+    let current = father;
     while (current && !seen.has(current.id)) {
       seen.add(current.id);
-      relatives.paternalAncestors.push(current);
+      relatives.paternalLine.push(current);
       current = current.fatherId ? byId.get(current.fatherId) : null;
     }
+  }
+  relatives.zhetiAta = relatives.paternalLine.slice(0, 7);
+  // Ancestors strictly beyond the paternal grandfather (used for rows -3 and up)
+  const paternalGF = father?.fatherId ? byId.get(father.fatherId) : null;
+  if (paternalGF) {
+    relatives.paternalAncestors = relatives.paternalLine.slice(2);
   }
 
   relatives.siblings = siblingsOf(data, node);
@@ -181,6 +190,12 @@ export function getRelatives(data, node) {
     children,
   }));
   relatives.cousins = relatives.cousinGroups.flatMap((g) => g.children);
+  relatives.paternalCousins = relatives.cousinGroups
+    .filter((g) => g.side === "paternal")
+    .flatMap((g) => g.children);
+  relatives.maternalCousins = relatives.cousinGroups
+    .filter((g) => g.side === "maternal")
+    .flatMap((g) => g.children);
 
   // Spouse's parents and siblings
   relatives.spouseInfo = relatives.spouses.map((spouse) => {
